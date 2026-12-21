@@ -3,6 +3,7 @@ package com.phonestats
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -263,6 +264,15 @@ private fun PhoneStatsRoot(container: AppContainer) {
         }
     }
 
+    // System back / swipe-to-back returns to Dashboard instead of closing the app.
+    BackHandler(enabled = selectedPackage != null || activeTab != MainTab.DASHBOARD) {
+        if (selectedPackage != null) {
+            selectedPackage = null
+        } else {
+            activeTab = MainTab.DASHBOARD
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -413,31 +423,31 @@ private fun PhoneStatsRoot(container: AppContainer) {
             }
         }
 
-        // Monochrome bottom telemetry nav bar
+        // Minimal monochrome bottom nav bar
         if (selectedPackage == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(TelemetryColors.BgSubtle)
+                    .background(TelemetryColors.BgVoid)
                     .border(0.5.dp, TelemetryColors.BorderSubtle)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MainTab.entries.forEach { tab ->
                     val selected = tab == activeTab
                     Text(
-                        text = if (selected) "[ ${tab.label} ]" else tab.label,
+                        text = tab.label,
                         color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.4.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { activeTab = tab }
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 2.dp)
                     )
                 }
             }

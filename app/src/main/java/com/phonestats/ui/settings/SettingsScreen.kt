@@ -1,5 +1,6 @@
 package com.phonestats.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,8 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonestats.data.db.AppMetadataEntity
-import com.phonestats.ui.components.dotMatrixBackground
-import com.phonestats.ui.components.telemetryPanel
 import com.phonestats.ui.theme.TelemetryColors
 import com.phonestats.util.TimeUtils
 
@@ -67,7 +67,7 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "This permanently removes all recorded sessions, notification counts, and sync history from this device.",
+                    text = "Permanently removes all recorded sessions, notification counts, and sync history from this device.",
                     color = TelemetryColors.InkSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
@@ -79,7 +79,7 @@ fun SettingsScreen(
                     onDeleteAllData()
                 }) {
                     Text(
-                        text = "[ DELETE ]",
+                        text = "DELETE",
                         color = TelemetryColors.InkPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
@@ -89,7 +89,7 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text(
-                        text = "[ CANCEL ]",
+                        text = "CANCEL",
                         color = TelemetryColors.InkMuted,
                         fontFamily = FontFamily.Monospace
                     )
@@ -101,141 +101,85 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .dotMatrixBackground()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(TelemetryColors.BgVoid)
+            .padding(horizontal = 16.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "● SETTINGS // SYSTEM_CONTROL",
+                text = "SETTINGS",
                 color = TelemetryColors.InkMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
-                letterSpacing = 1.6.sp
+                letterSpacing = 1.6.sp,
+                modifier = Modifier.padding(bottom = 12.dp)
             )
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
         }
 
         // Permissions
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .telemetryPanel(showBrackets = true)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "PERMISSIONS",
-                    color = TelemetryColors.InkMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.2.sp
-                )
-                SettingsActionRow(
-                    title = "USAGE ACCESS",
-                    status = if (hasUsageAccess) "[ GRANTED ]" else "[ MISSING ]",
-                    onClick = onOpenUsageSettings
-                )
-                SettingsActionRow(
-                    title = "NOTIFICATION ACCESS",
-                    status = if (hasNotificationAccess) "[ GRANTED ]" else "[ OFF ]",
-                    onClick = onOpenNotificationSettings
-                )
-                SettingsActionRow(
-                    title = "OEM BATTERY TIP",
-                    status = "[ OPEN APP INFO ]",
-                    onClick = onOpenBatterySettings
-                )
-            }
+            SectionLabel("PERMISSIONS")
+            SettingsActionRow("USAGE ACCESS", if (hasUsageAccess) "ON" else "OFF", onOpenUsageSettings)
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
+            SettingsActionRow("NOTIFICATION ACCESS", if (hasNotificationAccess) "ON" else "OFF", onOpenNotificationSettings)
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
+            SettingsActionRow("BATTERY SETTINGS", "OPEN →", onOpenBatterySettings)
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
         }
 
-        // Filters & sync
+        // Collection & filters
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .telemetryPanel(showBrackets = true)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "COLLECTION & FILTERS",
-                    color = TelemetryColors.InkMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.2.sp
-                )
-                SettingsActionRow(
-                    title = "HIDE SYSTEM APPS",
-                    status = if (hideSystemApps) "[ ON ]" else "[ OFF ]",
-                    onClick = { onToggleHideSystemApps(!hideSystemApps) }
-                )
-                SettingsActionRow(
-                    title = "SYNC NOW",
-                    status = "[ RUN ]",
-                    onClick = onSyncNow
-                )
-                Text(
-                    text = "LAST SYNC: ${TimeUtils.formatShortDateTime(lastSyncMs)}",
-                    color = TelemetryColors.InkHairline,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp
-                )
+            SectionLabel("COLLECTION")
+            SettingsActionRow("HIDE SYSTEM APPS", if (hideSystemApps) "ON" else "OFF") {
+                onToggleHideSystemApps(!hideSystemApps)
             }
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
+            SettingsActionRow("SYNC NOW", "RUN", onSyncNow)
+            Text(
+                text = "LAST SYNC: ${TimeUtils.formatShortDateTime(lastSyncMs)}",
+                color = TelemetryColors.InkHairline,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
         }
 
         // Retention
         item {
-            Column(
+            SectionLabel("RETENTION")
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .telemetryPanel(showBrackets = false)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = "DATA RETENTION",
-                    color = TelemetryColors.InkMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.2.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(0 to "ALL", 90 to "90D", 180 to "180D", 365 to "365D").forEach { (days, label) ->
-                        val active = retentionDays == days
-                        Text(
-                            text = label,
-                            color = if (active) TelemetryColors.InkPrimary else TelemetryColors.InkMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier
-                                .weight(1f)
-                                .telemetryPanel(active = active, showBrackets = false)
-                                .clickable { onSelectRetentionDays(days) }
-                                .padding(vertical = 8.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
+                listOf(0 to "ALL", 90 to "90D", 180 to "180D", 365 to "365D").forEach { (days, label) ->
+                    val active = retentionDays == days
+                    Text(
+                        text = label,
+                        color = if (active) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier
+                            .clickable { onSelectRetentionDays(days) }
+                            .padding(vertical = 4.dp)
+                    )
                 }
             }
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
         }
 
-        // Excluded apps toggle
+        // Excluded apps
         item {
             SettingsActionRow(
                 title = "EXCLUDED APPS (${apps.count { it.isExcluded }})",
-                status = if (showExcludedList) "[ HIDE ]" else "[ MANAGE ]",
-                onClick = { showExcludedList = !showExcludedList },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .telemetryPanel(showBrackets = false)
-                    .padding(14.dp)
+                status = if (showExcludedList) "HIDE" else "MANAGE",
+                onClick = { showExcludedList = !showExcludedList }
             )
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
         }
 
         if (showExcludedList) {
@@ -243,9 +187,8 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .telemetryPanel(active = app.isExcluded, showBrackets = false)
                         .clickable { onToggleAppExcluded(app.packageName, !app.isExcluded) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -268,66 +211,56 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = if (app.isExcluded) "[EXCLUDED]" else "[TRACKED]",
-                        color = if (app.isExcluded) TelemetryColors.InkPrimary else TelemetryColors.InkMuted,
+                        text = if (app.isExcluded) "EXCLUDED" else "TRACKED",
+                        color = if (app.isExcluded) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = if (app.isExcluded) FontWeight.Bold else FontWeight.Normal
                     )
                 }
+                HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
             }
         }
 
         // Danger zone
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .telemetryPanel(showBrackets = false)
-                    .clickable { showDeleteConfirm = true }
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "DELETE ALL DATA",
-                    color = TelemetryColors.InkPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "[ RESET ]",
-                    color = TelemetryColors.InkSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
-                )
-            }
-        }
-
-        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            SettingsActionRow("DELETE ALL DATA", "RESET") { showDeleteConfirm = true }
+            HorizontalDivider(color = TelemetryColors.BorderSubtle, thickness = 0.5.dp)
             Text(
-                text = "OFFLINE // NO INTERNET PERMISSION // LOCAL SQLITE ONLY",
+                text = "OFFLINE  •  NO INTERNET PERMISSION  •  LOCAL SQLITE ONLY",
                 color = TelemetryColors.InkHairline,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
+                modifier = Modifier.padding(top = 18.dp, bottom = 24.dp)
             )
         }
     }
 }
 
 @Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = TelemetryColors.InkHairline,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 8.sp,
+        letterSpacing = 1.2.sp,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
 private fun SettingsActionRow(
     title: String,
     status: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -336,7 +269,7 @@ private fun SettingsActionRow(
             color = TelemetryColors.InkPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Normal
         )
         Text(
             text = status,

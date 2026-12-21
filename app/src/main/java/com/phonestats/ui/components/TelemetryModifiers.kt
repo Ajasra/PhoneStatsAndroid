@@ -14,16 +14,17 @@ import androidx.compose.ui.unit.dp
 import com.phonestats.ui.theme.TelemetryColors
 
 /**
- * Draws the canonical 24dp orthogonal dot-matrix field over a matte-black surface.
+ * Draws a subtle orthogonal dot-matrix field over a matte-black surface.
+ * Kept understated so data stays dominant.
  */
 fun Modifier.dotMatrixBackground(
-    spacing: Dp = 24.dp,
-    dotColor: Color = TelemetryColors.DotGrid
+    spacing: Dp = 28.dp,
+    dotColor: Color = TelemetryColors.DotGrid.copy(alpha = 0.04f)
 ): Modifier = this
     .background(TelemetryColors.BgVoid)
     .drawBehind {
         val step = spacing.toPx()
-        val radius = 0.9.dp.toPx()
+        val radius = 0.75.dp.toPx()
         var x = step / 2f
         while (x < size.width) {
             var y = step / 2f
@@ -36,16 +37,17 @@ fun Modifier.dotMatrixBackground(
     }
 
 /**
- * Framed telemetry node card with sharp 4dp radius and optional L-bracket corners.
+ * Minimal monochrome telemetry surface: sharp 2dp radius, hairline border only when needed,
+ * and L-brackets reserved strictly for primary chart frames ([showBrackets] = true).
  */
 fun Modifier.telemetryPanel(
     active: Boolean = false,
-    showBrackets: Boolean = true,
+    showBrackets: Boolean = false,
     backgroundColor: Color = if (active) TelemetryColors.SurfaceActive else TelemetryColors.SurfaceNode
 ): Modifier {
-    val borderColor = if (active) TelemetryColors.BorderActive else TelemetryColors.BorderSubtle
-    val borderWidth = if (active) 1.5.dp else 1.dp
-    val shape = RoundedCornerShape(4.dp)
+    val borderColor = if (active) TelemetryColors.BorderActive.copy(alpha = 0.75f) else TelemetryColors.BorderSubtle
+    val borderWidth = if (active) 1.dp else 0.75.dp
+    val shape = RoundedCornerShape(2.dp)
 
     val base = this
         .background(backgroundColor, shape)
@@ -55,8 +57,8 @@ fun Modifier.telemetryPanel(
 
     return base.drawWithContent {
         drawContent()
-        val len = 9.dp.toPx()
-        val stroke = 1.6.dp.toPx()
+        val len = 7.dp.toPx()
+        val stroke = 1.2.dp.toPx()
         val c = if (active) TelemetryColors.InkPrimary else TelemetryColors.BorderBracket
         val w = size.width
         val h = size.height
