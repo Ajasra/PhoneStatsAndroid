@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome retro-cybernetic telemetry icon: corner L-brackets + 15m pulse bars, zero text -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle outer L-brackets -->
+    <path
+        android:pathData="M28,36 L28,28 L36,28 M72,28 L80,28 L80,36 M80,72 L80,80 L72,80 M36,80 L28,80 L28,72"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="square" />
+
+    <!-- Coordinate baseline -->
+    <path
+        android:pathData="M34,68 L74,68"
+        android:strokeColor="#4DFFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- Monochrome telemetry bars (4 x 15-min motif) -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M37,54h5v14h-5z" />
+    <path
+        android:fillColor="#E4E7EC"
+        android:pathData="M46,44h5v24h-5z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55,36h5v32h-5z" />
+    <path
+        android:fillColor="#99FFFFFF"
+        android:pathData="M64,50h5v18h-5z" />
+
+    <!-- Peak marker tick -->
+    <path
+        android:pathData="M54,32 L61,32"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+</vector>
