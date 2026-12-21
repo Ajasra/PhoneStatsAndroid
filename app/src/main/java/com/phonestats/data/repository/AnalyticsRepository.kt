@@ -54,6 +54,10 @@ data class DashboardData(
     val totalDurationMs: Long,
     val totalOpens: Int,
     val totalNotifications: Int,
+    val activeDayCount: Int = 0,
+    val avgDailyDurationMs: Long = 0L,
+    val maxDailyDurationMs: Long = 0L,
+    val minDailyDurationMs: Long = 0L,
     val overallSlots: List<SlotBucket>, // Always 96 entries (0..95)
     val apps: List<AppUsageSummary>
 )
@@ -102,6 +106,7 @@ class AnalyticsRepository(
         val overallSlotsDuration = LongArray(TimeUtils.SLOTS_PER_DAY)
         val overallSlotsOpens = IntArray(TimeUtils.SLOTS_PER_DAY)
         val overallSlotsNotifs = IntArray(TimeUtils.SLOTS_PER_DAY)
+        val dailyTotalDuration = mutableMapOf<Int, Long>()
 
         for (row in slotSessions) {
             if (row.packageName !in visiblePackages) continue
@@ -112,6 +117,7 @@ class AnalyticsRepository(
             arr[slot] += row.totalDurationMs
             overallSlotsDuration[slot] += row.totalDurationMs
             overallSlotsOpens[slot] += row.openCount
+            dailyTotalDuration[row.dateYmd] = (dailyTotalDuration[row.dateYmd] ?: 0L) + row.totalDurationMs
         }
 
         for (row in slotNotifs) {
@@ -154,10 +160,20 @@ class AnalyticsRepository(
             )
         }
 
+        val dailyValues = dailyTotalDuration.values.filter { it > 0L }
+        val activeDays = dailyValues.size
+        val avgDailyMs = if (activeDays > 0) dailyValues.sum() / activeDays else 0L
+        val maxDailyMs = dailyValues.maxOrNull() ?: 0L
+        val minDailyMs = dailyValues.minOrNull() ?: 0L
+
         DashboardData(
             totalDurationMs = summaries.sumOf { it.totalDurationMs },
             totalOpens = summaries.sumOf { it.openCount },
             totalNotifications = summaries.sumOf { it.notificationCount },
+            activeDayCount = activeDays,
+            avgDailyDurationMs = avgDailyMs,
+            maxDailyDurationMs = maxDailyMs,
+            minDailyDurationMs = minDailyMs,
             overallSlots = overallSlots,
             apps = summaries
         )

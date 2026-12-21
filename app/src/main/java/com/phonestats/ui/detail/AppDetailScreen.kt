@@ -162,7 +162,7 @@ fun AppDetailScreen(
 
             val peak = detail.summary.peakSlot15m?.let { TimeUtils.slotRangeLabel(it) } ?: "NONE"
             Text(
-                text = "PEAK: $peak  •  AVG: ${TimeUtils.formatDurationCompact(detail.summary.avgSessionSec)}",
+                text = "PEAK: $peak  •  AVG/OPEN: ${TimeUtils.formatDurationCompact(detail.summary.avgSessionSec)}",
                 color = TelemetryColors.InkHairline,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
@@ -284,21 +284,50 @@ private fun DailyTrendChart(
             }
         }
     }
-    val maxVal = remember(values) { values.maxOrNull()?.coerceAtLeast(1f) ?: 1f }
+    val maxVal = remember(values) { values.maxOrNull() ?: 0f }
+    val minVal = remember(values) { values.minOrNull() ?: 0f }
+    val avgVal = remember(values) { if (values.isNotEmpty()) values.sum() / values.size else 0f }
+    val scaleMax = maxVal.coerceAtLeast(1f)
+
+    fun formatMetricValue(v: Float): String {
+        return when (metric) {
+            ChartMetric.TIME -> TimeUtils.formatDurationCompact(v.toLong())
+            ChartMetric.OPENS, ChartMetric.NOTIFICATIONS -> v.toInt().toString()
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "DAILY TREND // ${metric.label}",
+                color = TelemetryColors.InkMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                letterSpacing = 1.2.sp
+            )
+            Text(
+                text = "TOP ${formatMetricValue(maxVal)}",
+                color = TelemetryColors.InkHairline,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp
+            )
+        }
         Text(
-            text = "DAILY TREND // ${metric.label}",
-            color = TelemetryColors.InkMuted,
+            text = "AVG: ${formatMetricValue(avgVal)}  •  MAX: ${formatMetricValue(maxVal)}  •  MIN: ${formatMetricValue(minVal)}",
+            color = TelemetryColors.InkSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
-            letterSpacing = 1.2.sp,
             modifier = Modifier.padding(bottom = 6.dp)
         )
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(74.dp)
                 .background(TelemetryColors.BgSubtle)
                 .border(0.5.dp, TelemetryColors.BorderSubtle)
                 .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -308,7 +337,18 @@ private fun DailyTrendChart(
             val barW = (step * 0.62f).coerceIn(2f, 24.dp.toPx())
             val baselineY = size.height - 2.dp.toPx()
             val usableH = baselineY - 2.dp.toPx()
+            val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
+            // Top reference line (MAX)
+            drawLine(
+                color = TelemetryColors.BorderSubtle,
+                start = Offset(0f, 2.dp.toPx()),
+                end = Offset(size.width, 2.dp.toPx()),
+                strokeWidth = 0.7.dp.toPx(),
+                pathEffect = dashEffect
+            )
+
+            // Baseline (0)
             drawLine(
                 color = TelemetryColors.BorderStandard,
                 start = Offset(0f, baselineY),
@@ -325,7 +365,7 @@ private fun DailyTrendChart(
                         size = Size(barW, 1.5.dp.toPx())
                     )
                 } else {
-                    val h = (v / maxVal).coerceIn(0.05f, 1f) * usableH
+                    val h = (v / scaleMax).coerceIn(0.05f, 1f) * usableH
                     val isLatest = idx == values.lastIndex
                     drawRect(
                         color = if (isLatest) TelemetryColors.BarPeak else TelemetryColors.BarNormal,
@@ -333,6 +373,18 @@ private fun DailyTrendChart(
                         size = Size(barW, h)
                     )
                 }
+            }
+
+            // Average reference dashed line
+            if (avgVal > 0f) {
+                val avgY = baselineY - (avgVal / scaleMax).coerceIn(0f, 1f) * usableH
+                drawLine(
+                    color = TelemetryColors.InkPrimary.copy(alpha = 0.55f),
+                    start = Offset(0f, avgY),
+                    end = Offset(size.width, avgY),
+                    strokeWidth = 0.9.dp.toPx(),
+                    pathEffect = dashEffect
+                )
             }
         }
         Row(
@@ -348,7 +400,7 @@ private fun DailyTrendChart(
                 fontSize = 8.sp
             )
             Text(
-                text = TimeUtils.formatYmdIso(ordered.last().dateYmd),
+                text = "MIN ${formatMetricValue(minVal)}  •  ${TimeUtils.formatYmdIso(ordered.last().dateYmd)}",
                 color = TelemetryColors.InkHairline,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 8.sp

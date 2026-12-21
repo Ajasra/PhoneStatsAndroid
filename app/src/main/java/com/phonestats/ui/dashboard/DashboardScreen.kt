@@ -191,29 +191,40 @@ fun DashboardScreen(
             )
         }
 
-        // Clean borderless KPI strip
+        // Clean borderless KPI strip (+ AVG/MAX/MIN when range spans >1 active day)
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                KpiStat(
-                    label = "TIME",
-                    value = TimeUtils.formatDurationCompact(data.totalDurationMs / 1000L),
-                    modifier = Modifier.weight(1.2f)
-                )
-                KpiStat(
-                    label = "OPENS",
-                    value = data.totalOpens.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-                KpiStat(
-                    label = "NOTIF",
-                    value = data.totalNotifications.toString(),
-                    modifier = Modifier.weight(1f)
-                )
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    KpiStat(
+                        label = if (data.activeDayCount > 1) "TOTAL (${data.activeDayCount}D)" else "TIME",
+                        value = TimeUtils.formatDurationCompact(data.totalDurationMs / 1000L),
+                        modifier = Modifier.weight(1.25f)
+                    )
+                    KpiStat(
+                        label = "OPENS",
+                        value = data.totalOpens.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiStat(
+                        label = "NOTIF",
+                        value = data.totalNotifications.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (data.activeDayCount > 1) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "DAY AVG: ${TimeUtils.formatDurationCompact(data.avgDailyDurationMs / 1000L)}" +
+                            "  •  MAX: ${TimeUtils.formatDurationCompact(data.maxDailyDurationMs / 1000L)}" +
+                            "  •  MIN: ${TimeUtils.formatDurationCompact(data.minDailyDurationMs / 1000L)}",
+                        color = TelemetryColors.InkSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp
+                    )
+                }
             }
         }
 
