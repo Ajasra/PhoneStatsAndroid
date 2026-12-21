@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -275,6 +278,8 @@ private fun DailyTrendChart(
 ) {
     // Chronological order (oldest -> newest) so upward/downward trend reads left-to-right.
     val ordered = remember(days) { days.sortedBy { it.dateYmd } }
+    var selectedIdx by remember(ordered) { mutableStateOf<Int?>(null) }
+
     val values = remember(ordered, metric) {
         ordered.map { day ->
             when (metric) {
@@ -294,6 +299,15 @@ private fun DailyTrendChart(
             ChartMetric.TIME -> TimeUtils.formatDurationCompact(v.toLong())
             ChartMetric.OPENS, ChartMetric.NOTIFICATIONS -> v.toInt().toString()
         }
+    }
+
+    val inspectedDay = selectedIdx?.let { ordered.getOrNull(it) }
+    val readoutText = if (inspectedDay != null) {
+        val dateStr = TimeUtils.formatYmdIso(inspectedDay.dateYmd)
+        val durStr = TimeUtils.formatDurationCompact(inspectedDay.durationMs / 1000L)
+        "CURSOR [ $dateStr ]  $durStr • ${inspectedDay.opens} opens • ${inspectedDay.notifications} notif"
+    } else {
+        "AVG: ${formatMetricValue(avgVal)}  •  MAX: ${formatMetricValue(maxVal)}  •  MIN: ${formatMetricValue(minVal)}"
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -318,10 +332,11 @@ private fun DailyTrendChart(
             )
         }
         Text(
-            text = "AVG: ${formatMetricValue(avgVal)}  •  MAX: ${formatMetricValue(maxVal)}  •  MIN: ${formatMetricValue(minVal)}",
-            color = TelemetryColors.InkSecondary,
+            text = readoutText,
+            color = if (inspectedDay != null) TelemetryColors.InkPrimary else TelemetryColors.InkSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
+            fontWeight = if (inspectedDay != null) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.padding(bottom = 6.dp)
         )
         Canvas(
@@ -330,6 +345,25 @@ private fun DailyTrendChart(
                 .height(74.dp)
                 .background(TelemetryColors.BgSubtle)
                 .border(0.5.dp, TelemetryColors.BorderSubtle)
+                .pointerInput(ordered) {
+                    detectTapGestures { offset ->
+                        if (ordered.isEmpty()) return@detectTapGestures
+                        val idx = ((offset.x / size.width) * ordered.size)
+                            .toInt()
+                            .coerceIn(0, ordered.lastIndex)
+                        selectedIdx = if (selectedIdx == idx) null else idx
+                    }
+                }
+                .pointerInput(ordered) {
+                    detectHorizontalDragGestures { change, _ ->
+                        if (ordered.isEmpty()) return@detectHorizontalDragGestures
+                        change.consume()
+                        val idx = ((change.position.x / size.width) * ordered.size)
+                            .toInt()
+                            .coerceIn(0, ordered.lastIndex)
+                        selectedIdx = idx
+                    }
+                }
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             val count = values.size.coerceAtLeast(1)
@@ -358,17 +392,18 @@ private fun DailyTrendChart(
 
             values.forEachIndexed { idx, v ->
                 val x = idx * step + (step - barW) / 2f
+                val isSelected = idx == selectedIdx
                 if (v <= 0f) {
                     drawRect(
-                        color = TelemetryColors.BarZero,
+                        color = if (isSelected) TelemetryColors.BarPeak else TelemetryColors.BarZero,
                         topLeft = Offset(x, baselineY - 1.5.dp.toPx()),
                         size = Size(barW, 1.5.dp.toPx())
                     )
                 } else {
                     val h = (v / scaleMax).coerceIn(0.05f, 1f) * usableH
-                    val isLatest = idx == values.lastIndex
+                    val isHighlighted = isSelected || (selectedIdx == null && idx == values.lastIndex)
                     drawRect(
-                        color = if (isLatest) TelemetryColors.BarPeak else TelemetryColors.BarNormal,
+                        color = if (isHighlighted) TelemetryColors.BarPeak else TelemetryColors.BarNormal,
                         topLeft = Offset(x, baselineY - h),
                         size = Size(barW, h)
                     )
@@ -384,6 +419,17 @@ private fun DailyTrendChart(
                     end = Offset(size.width, avgY),
                     strokeWidth = 0.9.dp.toPx(),
                     pathEffect = dashEffect
+                )
+            }
+
+            // Vertical scrub crosshair on selected day
+            selectedIdx?.let { idx ->
+                val cx = idx * step + step / 2f
+                drawLine(
+                    color = TelemetryColors.InkPrimary.copy(alpha = 0.85f),
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, baselineY + 2.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
                 )
             }
         }
