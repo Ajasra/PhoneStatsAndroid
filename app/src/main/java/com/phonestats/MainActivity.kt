@@ -301,7 +301,10 @@ private fun PhoneStatsRoot(container: AppContainer) {
             if (selectedPackage != null) {
                 AppDetailScreen(
                     detail = appDetailData,
+                    selectedRange = selectedRange,
                     rangeLabel = currentRangeLabel(),
+                    onSelectRange = { selectedRange = it },
+                    onOpenDatePicker = { openDatePicker() },
                     onBack = { selectedPackage = null },
                     onToggleExclude = { pkg, excluded ->
                         scope.launch {

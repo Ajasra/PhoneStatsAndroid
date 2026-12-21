@@ -1,6 +1,8 @@
 package com.phonestats.ui.detail
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,22 +24,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonestats.data.repository.AppDetailData
+import com.phonestats.data.repository.DailyAppBreakdown
 import com.phonestats.ui.components.ChartMetric
 import com.phonestats.ui.components.MonochromeAppIcon
 import com.phonestats.ui.components.Timeline15mChart
+import com.phonestats.ui.dashboard.DateRangePreset
 import com.phonestats.ui.theme.TelemetryColors
 import com.phonestats.util.TimeUtils
 
 @Composable
 fun AppDetailScreen(
     detail: AppDetailData?,
+    selectedRange: DateRangePreset,
     rangeLabel: String,
+    onSelectRange: (DateRangePreset) -> Unit,
+    onOpenDatePicker: () -> Unit,
     onBack: () -> Unit,
     onToggleExclude: (String, Boolean) -> Unit,
     onExportAppCsv: (String) -> Unit
@@ -153,7 +162,41 @@ fun AppDetailScreen(
                 color = TelemetryColors.InkHairline,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+
+            // Inline range switcher inside App Detail (TODAY | YEST | 7D | 30D | DATE)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                DateRangePreset.entries.forEach { preset ->
+                    val selected = preset == selectedRange
+                    Text(
+                        text = preset.label,
+                        color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier
+                            .clickable {
+                                if (preset == DateRangePreset.CUSTOM) {
+                                    onOpenDatePicker()
+                                } else {
+                                    onSelectRange(preset)
+                                }
+                            }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = TelemetryColors.BorderSubtle,
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(bottom = 14.dp)
             )
         }
 
@@ -196,6 +239,13 @@ fun AppDetailScreen(
         }
 
         item {
+            if (detail.dailyBreakdown.size > 1) {
+                DailyTrendChart(
+                    days = detail.dailyBreakdown,
+                    metric = metric,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            }
             Text(
                 text = "DAILY (${detail.dailyBreakdown.size})",
                 color = TelemetryColors.InkMuted,
@@ -233,6 +283,96 @@ fun AppDetailScreen(
         }
 
         item { Spacer(modifier = Modifier.height(20.dp)) }
+    }
+}
+
+@Composable
+private fun DailyTrendChart(
+    days: List<DailyAppBreakdown>,
+    metric: ChartMetric,
+    modifier: Modifier = Modifier
+) {
+    // Chronological order (oldest -> newest) so upward/downward trend reads left-to-right.
+    val ordered = remember(days) { days.sortedBy { it.dateYmd } }
+    val values = remember(ordered, metric) {
+        ordered.map { day ->
+            when (metric) {
+                ChartMetric.TIME -> day.durationMs / 1000f
+                ChartMetric.OPENS -> day.opens.toFloat()
+                ChartMetric.NOTIFICATIONS -> day.notifications.toFloat()
+            }
+        }
+    }
+    val maxVal = remember(values) { values.maxOrNull()?.coerceAtLeast(1f) ?: 1f }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "DAILY TREND // ${metric.label}",
+            color = TelemetryColors.InkMuted,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(TelemetryColors.BgSubtle)
+                .border(0.5.dp, TelemetryColors.BorderSubtle)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            val count = values.size.coerceAtLeast(1)
+            val step = size.width / count
+            val barW = (step * 0.62f).coerceIn(2f, 24.dp.toPx())
+            val baselineY = size.height - 2.dp.toPx()
+            val usableH = baselineY - 2.dp.toPx()
+
+            drawLine(
+                color = TelemetryColors.BorderStandard,
+                start = Offset(0f, baselineY),
+                end = Offset(size.width, baselineY),
+                strokeWidth = 0.8.dp.toPx()
+            )
+
+            values.forEachIndexed { idx, v ->
+                val x = idx * step + (step - barW) / 2f
+                if (v <= 0f) {
+                    drawRect(
+                        color = TelemetryColors.BarZero,
+                        topLeft = Offset(x, baselineY - 1.5.dp.toPx()),
+                        size = Size(barW, 1.5.dp.toPx())
+                    )
+                } else {
+                    val h = (v / maxVal).coerceIn(0.05f, 1f) * usableH
+                    val isLatest = idx == values.lastIndex
+                    drawRect(
+                        color = if (isLatest) TelemetryColors.BarPeak else TelemetryColors.BarNormal,
+                        topLeft = Offset(x, baselineY - h),
+                        size = Size(barW, h)
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = TimeUtils.formatYmdIso(ordered.first().dateYmd),
+                color = TelemetryColors.InkHairline,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp
+            )
+            Text(
+                text = TimeUtils.formatYmdIso(ordered.last().dateYmd),
+                color = TelemetryColors.InkHairline,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp
+            )
+        }
     }
 }
 
