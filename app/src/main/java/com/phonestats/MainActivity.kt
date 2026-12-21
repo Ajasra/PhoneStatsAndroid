@@ -260,6 +260,13 @@ private fun PhoneStatsRoot(container: AppContainer) {
                     detail = appDetailData,
                     rangeLabel = selectedRange.label,
                     onBack = { selectedPackage = null },
+                    onToggleExclude = { pkg, excluded ->
+                        scope.launch {
+                            container.usageRepository.setAppExcluded(pkg, excluded)
+                            DayStatsWidgetProvider.updateAll(context)
+                            refreshTick++
+                        }
+                    },
                     onExportAppCsv = { pkg ->
                         val toDate = LocalDate.now()
                         val fromDate = toDate.minusDays(selectedRange.daysBack)

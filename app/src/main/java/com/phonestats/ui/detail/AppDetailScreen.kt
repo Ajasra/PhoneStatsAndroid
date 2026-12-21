@@ -39,6 +39,7 @@ fun AppDetailScreen(
     detail: AppDetailData?,
     rangeLabel: String,
     onBack: () -> Unit,
+    onToggleExclude: (String, Boolean) -> Unit,
     onExportAppCsv: (String) -> Unit
 ) {
     var metric by remember { mutableStateOf(ChartMetric.TIME) }
@@ -133,6 +134,21 @@ fun AppDetailScreen(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val excluded = detail.summary.isExcluded
+                    Text(
+                        text = if (excluded) "[ EXCLUDED — TAP TO TRACK ]" else "[ EXCLUDE FROM STATS ]",
+                        color = if (excluded) TelemetryColors.InkPrimary else TelemetryColors.InkSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .telemetryPanel(active = excluded, showBrackets = false)
+                            .clickable {
+                                onToggleExclude(detail.summary.packageName, !excluded)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
