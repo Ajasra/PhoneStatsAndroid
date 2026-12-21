@@ -53,6 +53,7 @@ import com.phonestats.ui.theme.PhoneStatsTheme
 import com.phonestats.ui.theme.TelemetryColors
 import com.phonestats.util.PermissionUtils
 import com.phonestats.util.TimeUtils
+import com.phonestats.widget.DayStatsWidgetProvider
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -122,7 +123,10 @@ private fun PhoneStatsRoot(container: AppContainer) {
         if (isSyncing) return
         scope.launch {
             isSyncing = true
-            runCatching { container.usageRepository.syncUsageEvents() }
+            runCatching {
+                container.usageRepository.syncUsageEvents()
+                DayStatsWidgetProvider.updateAll(context)
+            }
             isSyncing = false
             refreshTick++
         }

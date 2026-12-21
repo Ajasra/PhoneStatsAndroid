@@ -7,6 +7,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.phonestats.PhoneStatsApp
+import com.phonestats.widget.DayStatsWidgetProvider
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,6 +24,7 @@ class UsageSyncWorker(
         return runCatching {
             app.container.usageRepository.syncUsageEvents()
             app.container.usageRepository.applyRetentionPolicy()
+            DayStatsWidgetProvider.updateAll(applicationContext)
             Result.success()
         }.getOrElse {
             Result.retry()

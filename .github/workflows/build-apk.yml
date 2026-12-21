@@ -30,21 +30,36 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Prepare release signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           KEYSTORE_PATH="/tmp/phonestats-release.jks"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE_PATH" \
-            -alias phonestats \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass phonestats123 \
-            -keypass phonestats123 \
-            -dname "CN=PhoneStats, OU=Personal, O=Ajasra, C=US"
-          echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "RELEASE_KEYSTORE_PASSWORD=phonestats123" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=phonestats" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_PASSWORD=phonestats123" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            echo "Using permanent release keystore from GitHub Secrets."
+            echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PW" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Permanent signing secrets not set; generating temporary keystore for this build."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -alias phonestats \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass phonestats123 \
+              -keypass phonestats123 \
+              -dname "CN=PhoneStats, OU=Personal, O=Ajasra, C=US"
+            echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "RELEASE_KEYSTORE_PASSWORD=phonestats123" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=phonestats" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=phonestats123" >> "$GITHUB_ENV"
+          fi
 
       - name: Run unit tests and assemble signed release APK
         run: gradle testDebugUnitTest assembleRelease --stacktrace
