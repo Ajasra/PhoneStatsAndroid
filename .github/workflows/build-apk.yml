@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,14 +29,31 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run unit tests and assemble debug APK
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
-
-      - name: Verify no INTERNET permission in merged manifest
+      - name: Prepare release signing keystore
         run: |
-          MANIFEST=$(find app/build/intermediates/merged_manifests/debug -name AndroidManifest.xml | head -n 1)
+          KEYSTORE_PATH="/tmp/phonestats-release.jks"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias phonestats \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass phonestats123 \
+            -keypass phonestats123 \
+            -dname "CN=PhoneStats, OU=Personal, O=Ajasra, C=US"
+          echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=phonestats123" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=phonestats" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=phonestats123" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and assemble signed release APK
+        run: gradle testDebugUnitTest assembleRelease --stacktrace
+
+      - name: Verify no INTERNET permission in merged release manifest
+        run: |
+          MANIFEST=$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -n 1)
           if [ -z "$MANIFEST" ]; then
-            echo "ERROR: Merged debug AndroidManifest.xml not found."
+            echo "ERROR: Merged release AndroidManifest.xml not found."
             exit 1
           fi
           echo "Checking manifest: $MANIFEST"
@@ -43,9 +63,35 @@ jobs:
           fi
           echo "OK: No INTERNET permission found."
 
-      - name: Upload debug APK artifact
+      - name: Verify APK signature (v1/v2/v3) and prepare PhoneStats.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk PhoneStats.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs PhoneStats.apk
+          else
+            echo "WARN: apksigner not found on runner"
+          fi
+          ls -lh PhoneStats.apk
+
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: phonestats-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: phonestats-release-apk
+          path: PhoneStats.apk
           if-no-files-found: error
+
+      - name: Publish direct APK download to GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: PhoneStats Latest Build
+          body: |
+            Direct signed release APK build from `${{ github.sha }}` (`${{ github.ref_name }}`).
+            - Package ID: `com.ajasra.phonestats`
+            - `minSdk`: 28 (Android 9.0+) / `targetSdk`: 34
+            - Privacy: 100% offline (no `INTERNET` permission verified by CI)
+          files: PhoneStats.apk
+          prerelease: false
+          make_latest: "true"
