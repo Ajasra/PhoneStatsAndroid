@@ -213,7 +213,7 @@ class UsageRepository(
         const val KEY_HIDE_SYSTEM_APPS = "hide_system_apps"
         const val KEY_RETENTION_DAYS = "retention_days"
 
-        private const val INITIAL_BACKFILL_MS = 7L * 24 * 60 * 60 * 1000L
+        private const val INITIAL_BACKFILL_MS = 14L * 24 * 60 * 60 * 1000L
         private const val LOOKBACK_OVERLAP_MS = 5L * 60 * 1000L
     }
 }

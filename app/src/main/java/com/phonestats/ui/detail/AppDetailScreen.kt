@@ -35,6 +35,7 @@ import com.phonestats.data.repository.AppDetailData
 import com.phonestats.data.repository.DailyAppBreakdown
 import com.phonestats.ui.components.ChartMetric
 import com.phonestats.ui.components.MonochromeAppIcon
+import com.phonestats.ui.components.RangeHeaderBar
 import com.phonestats.ui.components.Timeline15mChart
 import com.phonestats.ui.dashboard.DateRangePreset
 import com.phonestats.ui.theme.TelemetryColors
@@ -45,8 +46,11 @@ fun AppDetailScreen(
     detail: AppDetailData?,
     selectedRange: DateRangePreset,
     rangeLabel: String,
+    canStepNext: Boolean,
     onSelectRange: (DateRangePreset) -> Unit,
-    onOpenDatePicker: () -> Unit,
+    onOpenRangePicker: () -> Unit,
+    onStepPrev: () -> Unit,
+    onStepNext: () -> Unit,
     onBack: () -> Unit,
     onToggleExclude: (String, Boolean) -> Unit,
     onExportAppCsv: (String) -> Unit
@@ -165,38 +169,15 @@ fun AppDetailScreen(
                 modifier = Modifier.padding(bottom = 10.dp)
             )
 
-            // Inline range switcher inside App Detail (TODAY | YEST | 7D | 30D | DATE)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                DateRangePreset.entries.forEach { preset ->
-                    val selected = preset == selectedRange
-                    Text(
-                        text = preset.label,
-                        color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier
-                            .clickable {
-                                if (preset == DateRangePreset.CUSTOM) {
-                                    onOpenDatePicker()
-                                } else {
-                                    onSelectRange(preset)
-                                }
-                            }
-                            .padding(vertical = 4.dp)
-                    )
-                }
-            }
-            HorizontalDivider(
-                color = TelemetryColors.BorderSubtle,
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(bottom = 14.dp)
+            // Inline range switcher + ‹ prev / next › stepper inside App Detail
+            RangeHeaderBar(
+                selectedRange = selectedRange,
+                rangeLabel = rangeLabel,
+                canStepNext = canStepNext,
+                onSelectRange = onSelectRange,
+                onOpenRangePicker = onOpenRangePicker,
+                onStepPrev = onStepPrev,
+                onStepNext = onStepNext
             )
         }
 

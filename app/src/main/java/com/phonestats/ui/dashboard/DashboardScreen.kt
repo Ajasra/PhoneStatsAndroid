@@ -31,16 +31,16 @@ import com.phonestats.data.repository.AppUsageSummary
 import com.phonestats.data.repository.DashboardData
 import com.phonestats.ui.components.ChartMetric
 import com.phonestats.ui.components.MonochromeAppIcon
+import com.phonestats.ui.components.RangeHeaderBar
 import com.phonestats.ui.components.Timeline15mChart
 import com.phonestats.ui.theme.TelemetryColors
 import com.phonestats.util.TimeUtils
 
 enum class DateRangePreset(val label: String) {
-    TODAY("TODAY"),
-    YESTERDAY("YEST"),
+    DAY("DAY"),
     WEEK("7D"),
     MONTH("30D"),
-    CUSTOM("DATE")
+    RANGE("RANGE")
 }
 
 enum class AppSortOrder(val label: String) {
@@ -54,8 +54,11 @@ fun DashboardScreen(
     data: DashboardData,
     selectedRange: DateRangePreset,
     rangeLabel: String,
+    canStepNext: Boolean,
     onSelectRange: (DateRangePreset) -> Unit,
-    onOpenDatePicker: () -> Unit,
+    onOpenRangePicker: () -> Unit,
+    onStepPrev: () -> Unit,
+    onStepNext: () -> Unit,
     lastSyncMs: Long,
     isSyncing: Boolean,
     hasUsageAccess: Boolean,
@@ -175,41 +178,16 @@ fun DashboardScreen(
             }
         }
 
-        // Minimal range bar
+        // Minimal range bar + ‹ prev / next › stepper
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                DateRangePreset.entries.forEach { preset ->
-                    val selected = preset == selectedRange
-                    Column(
-                        modifier = Modifier
-                            .clickable {
-                                if (preset == DateRangePreset.CUSTOM) {
-                                    onOpenDatePicker()
-                                } else {
-                                    onSelectRange(preset)
-                                }
-                            }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = preset.label,
-                            color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(
-                color = TelemetryColors.BorderSubtle,
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+            RangeHeaderBar(
+                selectedRange = selectedRange,
+                rangeLabel = rangeLabel,
+                canStepNext = canStepNext,
+                onSelectRange = onSelectRange,
+                onOpenRangePicker = onOpenRangePicker,
+                onStepPrev = onStepPrev,
+                onStepNext = onStepNext
             )
         }
 

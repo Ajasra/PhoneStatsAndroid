@@ -87,8 +87,11 @@ private fun PhoneStatsRoot(container: AppContainer) {
     var onboardingCompleted by remember { mutableStateOf(hasUsageAccess) }
 
     var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
-    var selectedRange by remember { mutableStateOf(DateRangePreset.TODAY) }
-    var customDate by remember { mutableStateOf(LocalDate.now().minusDays(1)) }
+    var selectedRange by remember { mutableStateOf(DateRangePreset.DAY) }
+    var rangeEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var customFromDate by remember { mutableStateOf(LocalDate.now().minusDays(6)) }
+    var customToDate by remember { mutableStateOf(LocalDate.now()) }
+    var showRangeDialog by remember { mutableStateOf(false) }
     var selectedPackage by remember { mutableStateOf<String?>(null) }
 
     var isSyncing by remember { mutableStateOf(false) }
@@ -118,11 +121,22 @@ private fun PhoneStatsRoot(container: AppContainer) {
     fun currentRangeDates(): Pair<LocalDate, LocalDate> {
         val today = LocalDate.now()
         return when (selectedRange) {
-            DateRangePreset.TODAY -> today to today
-            DateRangePreset.YESTERDAY -> today.minusDays(1) to today.minusDays(1)
-            DateRangePreset.WEEK -> today.minusDays(6) to today
-            DateRangePreset.MONTH -> today.minusDays(29) to today
-            DateRangePreset.CUSTOM -> customDate to customDate
+            DateRangePreset.DAY -> {
+                val d = if (rangeEndDate > today) today else rangeEndDate
+                d to d
+            }
+            DateRangePreset.WEEK -> {
+                val end = if (rangeEndDate > today) today else rangeEndDate
+                end.minusDays(6) to end
+            }
+            DateRangePreset.MONTH -> {
+                val end = if (rangeEndDate > today) today else rangeEndDate
+                end.minusDays(29) to end
+            }
+            DateRangePreset.RANGE -> {
+                if (customFromDate <= customToDate) customFromDate to customToDate
+                else customToDate to customFromDate
+            }
         }
     }
 
@@ -136,14 +150,49 @@ private fun PhoneStatsRoot(container: AppContainer) {
         return if (fromDate == toDate) fromDate.toString() else "$fromDate → $toDate"
     }
 
-    fun openDatePicker() {
-        val initial = customDate
+    fun canStepNext(): Boolean {
+        val (_, toDate) = currentRangeDates()
+        return toDate < LocalDate.now()
+    }
+
+    fun stepDaysForPreset(): Long {
+        return when (selectedRange) {
+            DateRangePreset.DAY -> 1L
+            DateRangePreset.WEEK -> 7L
+            DateRangePreset.MONTH -> 30L
+            DateRangePreset.RANGE -> {
+                val (from, to) = currentRangeDates()
+                (java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1L).coerceAtLeast(1L)
+            }
+        }
+    }
+
+    fun stepRange(forward: Boolean) {
+        val step = stepDaysForPreset()
+        val today = LocalDate.now()
+        if (selectedRange == DateRangePreset.RANGE) {
+            val delta = if (forward) step else -step
+            var newFrom = customFromDate.plusDays(delta)
+            var newTo = customToDate.plusDays(delta)
+            if (newTo > today) {
+                val shiftBack = java.time.temporal.ChronoUnit.DAYS.between(today, newTo)
+                newFrom = newFrom.minusDays(shiftBack)
+                newTo = today
+            }
+            customFromDate = newFrom
+            customToDate = newTo
+        } else {
+            val nextEnd = if (forward) rangeEndDate.plusDays(step) else rangeEndDate.minusDays(step)
+            rangeEndDate = if (nextEnd > today) today else nextEnd
+        }
+    }
+
+    fun pickSingleDate(initial: LocalDate, onPicked: (LocalDate) -> Unit) {
         android.app.DatePickerDialog(
             context,
             android.R.style.Theme_DeviceDefault_Dialog_Alert,
             { _, year, monthZeroBased, dayOfMonth ->
-                customDate = LocalDate.of(year, monthZeroBased + 1, dayOfMonth)
-                selectedRange = DateRangePreset.CUSTOM
+                onPicked(LocalDate.of(year, monthZeroBased + 1, dayOfMonth))
             },
             initial.year,
             initial.monthValue - 1,
@@ -243,7 +292,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
     }
 
     // Load dashboard data
-    LaunchedEffect(selectedRange, customDate, hideSystemApps, refreshTick, onboardingCompleted) {
+    LaunchedEffect(selectedRange, rangeEndDate, customFromDate, customToDate, hideSystemApps, refreshTick, onboardingCompleted) {
         if (!onboardingCompleted) return@LaunchedEffect
         val (fromYmd, toYmd) = currentRangeYmd()
         dashboardData = container.analyticsRepository.getDashboardData(
@@ -254,7 +303,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
     }
 
     // Load app detail when selected
-    LaunchedEffect(selectedPackage, selectedRange, customDate, refreshTick) {
+    LaunchedEffect(selectedPackage, selectedRange, rangeEndDate, customFromDate, customToDate, refreshTick) {
         val pkg = selectedPackage
         if (pkg == null) {
             appDetailData = null
@@ -262,6 +311,82 @@ private fun PhoneStatsRoot(container: AppContainer) {
             val (fromYmd, toYmd) = currentRangeYmd()
             appDetailData = container.analyticsRepository.getAppDetail(pkg, fromYmd, toYmd)
         }
+    }
+
+    // Minimal dark FROM / TO range picker dialog
+    if (showRangeDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRangeDialog = false },
+            containerColor = TelemetryColors.SurfaceNode,
+            title = {
+                Text(
+                    text = "SELECT DATE RANGE",
+                    color = TelemetryColors.InkPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.75.dp, TelemetryColors.BorderSubtle)
+                            .clickable {
+                                pickSingleDate(customFromDate) { picked ->
+                                    customFromDate = picked
+                                    if (customToDate < picked) customToDate = picked
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("FROM", color = TelemetryColors.InkHairline, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                        Text(customFromDate.toString(), color = TelemetryColors.InkPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.75.dp, TelemetryColors.BorderSubtle)
+                            .clickable {
+                                pickSingleDate(customToDate) { picked ->
+                                    customToDate = picked
+                                    if (customFromDate > picked) customFromDate = picked
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("TO", color = TelemetryColors.InkHairline, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                        Text(customToDate.toString(), color = TelemetryColors.InkPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    selectedRange = DateRangePreset.RANGE
+                    showRangeDialog = false
+                }) {
+                    Text(
+                        text = "APPLY",
+                        color = TelemetryColors.InkPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showRangeDialog = false }) {
+                    Text(
+                        text = "CANCEL",
+                        color = TelemetryColors.InkMuted,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        )
     }
 
     // System back / swipe-to-back returns to Dashboard instead of closing the app.
@@ -303,8 +428,19 @@ private fun PhoneStatsRoot(container: AppContainer) {
                     detail = appDetailData,
                     selectedRange = selectedRange,
                     rangeLabel = currentRangeLabel(),
-                    onSelectRange = { selectedRange = it },
-                    onOpenDatePicker = { openDatePicker() },
+                    canStepNext = canStepNext(),
+                    onSelectRange = { preset ->
+                        selectedRange = preset
+                        rangeEndDate = LocalDate.now()
+                    },
+                    onOpenRangePicker = {
+                        val (from, to) = currentRangeDates()
+                        customFromDate = from
+                        customToDate = to
+                        showRangeDialog = true
+                    },
+                    onStepPrev = { stepRange(forward = false) },
+                    onStepNext = { stepRange(forward = true) },
                     onBack = { selectedPackage = null },
                     onToggleExclude = { pkg, excluded ->
                         scope.launch {
@@ -336,8 +472,19 @@ private fun PhoneStatsRoot(container: AppContainer) {
                         data = dashboardData,
                         selectedRange = selectedRange,
                         rangeLabel = currentRangeLabel(),
-                        onSelectRange = { selectedRange = it },
-                        onOpenDatePicker = { openDatePicker() },
+                        canStepNext = canStepNext(),
+                        onSelectRange = { preset ->
+                            selectedRange = preset
+                            rangeEndDate = LocalDate.now()
+                        },
+                        onOpenRangePicker = {
+                            val (from, to) = currentRangeDates()
+                            customFromDate = from
+                            customToDate = to
+                            showRangeDialog = true
+                        },
+                        onStepPrev = { stepRange(forward = false) },
+                        onStepNext = { stepRange(forward = true) },
                         lastSyncMs = lastSyncMs,
                         isSyncing = isSyncing,
                         hasUsageAccess = hasUsageAccess,
