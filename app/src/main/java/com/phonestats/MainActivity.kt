@@ -1,112 +1,400 @@
 package com.phonestats
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.phonestats.data.export.CsvExporter
+import com.phonestats.data.export.ExportFormat
+import com.phonestats.data.export.ExportPayload
+import com.phonestats.data.repository.AppDetailData
+import com.phonestats.data.repository.DashboardData
+import com.phonestats.ui.dashboard.DashboardScreen
+import com.phonestats.ui.dashboard.DateRangePreset
+import com.phonestats.ui.detail.AppDetailScreen
+import com.phonestats.ui.export.ExportScreen
+import com.phonestats.ui.onboarding.OnboardingScreen
+import com.phonestats.ui.settings.SettingsScreen
+import com.phonestats.ui.theme.PhoneStatsTheme
+import com.phonestats.ui.theme.TelemetryColors
+import com.phonestats.util.PermissionUtils
+import com.phonestats.util.TimeUtils
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+private enum class MainTab(val label: String) {
+    DASHBOARD("DASHBOARD"),
+    EXPORT("EXPORT"),
+    SETTINGS("SETTINGS")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val container = (application as PhoneStatsApp).container
         setContent {
-            TelemetryBootScreen()
+            PhoneStatsTheme {
+                PhoneStatsRoot(container)
+            }
         }
     }
 }
 
 @Composable
-private fun TelemetryBootScreen() {
-    val bgVoid = Color(0xFF000000)
-    val surfaceNode = Color(0xFF0D0F12)
-    val inkPrimary = Color(0xFFFFFFFF)
-    val inkMuted = Color(0xFF8A909E)
-    val inkSecondary = Color(0xFF9AA2B1)
-    val borderColor = Color.White.copy(alpha = 0.22f)
-    val dotColor = Color.White.copy(alpha = 0.08f)
+private fun PhoneStatsRoot(container: AppContainer) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    Box(
+    var hasUsageAccess by remember { mutableStateOf(PermissionUtils.hasUsageAccess(context)) }
+    var hasNotificationAccess by remember { mutableStateOf(PermissionUtils.hasNotificationAccess(context)) }
+    var onboardingCompleted by remember { mutableStateOf(hasUsageAccess) }
+
+    var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
+    var selectedRange by remember { mutableStateOf(DateRangePreset.TODAY) }
+    var selectedPackage by remember { mutableStateOf<String?>(null) }
+
+    var isSyncing by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var pendingSavePayload by remember { mutableStateOf<ExportPayload?>(null) }
+
+    val lastSyncMs by container.usageRepository.observeLastSyncMs().collectAsState(initial = 0L)
+    val hideSystemApps by container.usageRepository.observeHideSystemApps().collectAsState(initial = true)
+    val retentionDays by container.usageRepository.observeRetentionDays().collectAsState(initial = 0)
+    val allAppsMetadata by container.usageRepository.observeAllAppMetadata().collectAsState(initial = emptyList())
+
+    var dashboardData by remember {
+        mutableStateOf(
+            DashboardData(
+                totalDurationMs = 0L,
+                totalOpens = 0,
+                totalNotifications = 0,
+                overallSlots = emptyList(),
+                apps = emptyList()
+            )
+        )
+    }
+    var appDetailData by remember { mutableStateOf<AppDetailData?>(null) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    fun currentRangeYmd(): Pair<Int, Int> {
+        val toDate = LocalDate.now()
+        val fromDate = toDate.minusDays(selectedRange.daysBack)
+        return TimeUtils.dateToYmd(fromDate) to TimeUtils.dateToYmd(toDate)
+    }
+
+    fun triggerSync() {
+        if (isSyncing) return
+        scope.launch {
+            isSyncing = true
+            runCatching { container.usageRepository.syncUsageEvents() }
+            isSyncing = false
+            refreshTick++
+        }
+    }
+
+    // SAF document saver launcher
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val payload = pendingSavePayload
+        pendingSavePayload = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val result = container.exportManager.writeToUri(uri, payload.bytes)
+                exportStatus = result.fold(
+                    onSuccess = { "SAVED: ${payload.suggestedFileName}" },
+                    onFailure = { "ERROR: ${it.message ?: "WRITE FAILED"}" }
+                )
+            }
+        }
+    }
+
+    fun preparePayload(
+        fromDate: LocalDate,
+        toDate: LocalDate,
+        formats: List<ExportFormat>,
+        includeExcluded: Boolean,
+        onlyPackage: String? = null,
+        onReady: (ExportPayload) -> Unit
+    ) {
+        scope.launch {
+            isExporting = true
+            exportStatus = null
+            runCatching {
+                container.usageRepository.syncUsageEvents()
+                val fromYmd = TimeUtils.dateToYmd(fromDate)
+                val toYmd = TimeUtils.dateToYmd(toDate)
+                val bundle = container.analyticsRepository.buildExportBundle(
+                    fromYmd = fromYmd,
+                    toYmd = toYmd,
+                    includeExcludedAndSystem = includeExcluded,
+                    onlyPackageName = onlyPackage
+                )
+                val baseName = CsvExporter.buildRangeFileBaseName(fromYmd, toYmd, onlyPackage)
+                val singleCsv = if (formats.size == 1) {
+                    CsvExporter.generateCsv(bundle, formats.first())
+                } else {
+                    null
+                }
+                val zipBytes = if (formats.size > 1) {
+                    CsvExporter.buildZipBytes(bundle, formats, baseName)
+                } else {
+                    null
+                }
+                container.exportManager.toPayload(baseName, formats, singleCsv, zipBytes)
+            }.onSuccess { payload ->
+                isExporting = false
+                onReady(payload)
+            }.onFailure { err ->
+                isExporting = false
+                exportStatus = "ERROR: ${err.message ?: "EXPORT FAILED"}"
+            }
+        }
+    }
+
+    // Refresh permissions on resume (after returning from Android Settings)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasUsageAccess = PermissionUtils.hasUsageAccess(context)
+                hasNotificationAccess = PermissionUtils.hasNotificationAccess(context)
+                if (hasUsageAccess) {
+                    onboardingCompleted = true
+                    triggerSync()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Load dashboard data
+    LaunchedEffect(selectedRange, hideSystemApps, refreshTick, onboardingCompleted) {
+        if (!onboardingCompleted) return@LaunchedEffect
+        val (fromYmd, toYmd) = currentRangeYmd()
+        dashboardData = container.analyticsRepository.getDashboardData(
+            fromYmd = fromYmd,
+            toYmd = toYmd,
+            hideSystemApps = hideSystemApps
+        )
+    }
+
+    // Load app detail when selected
+    LaunchedEffect(selectedPackage, selectedRange, refreshTick) {
+        val pkg = selectedPackage
+        if (pkg == null) {
+            appDetailData = null
+        } else {
+            val (fromYmd, toYmd) = currentRangeYmd()
+            appDetailData = container.analyticsRepository.getAppDetail(pkg, fromYmd, toYmd)
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgVoid)
+            .background(TelemetryColors.BgVoid)
+            .safeDrawingPadding()
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 24.dp.toPx()
-            var x = step / 2f
-            while (x < size.width) {
-                var y = step / 2f
-                while (y < size.height) {
-                    drawCircle(color = dotColor, radius = 1.dp.toPx(), center = Offset(x, y))
-                    y += step
+        if (!onboardingCompleted) {
+            OnboardingScreen(
+                hasUsageAccess = hasUsageAccess,
+                hasNotificationAccess = hasNotificationAccess,
+                onOpenUsageSettings = {
+                    context.startActivity(PermissionUtils.usageAccessSettingsIntent())
+                },
+                onOpenNotificationSettings = {
+                    context.startActivity(PermissionUtils.notificationAccessSettingsIntent())
+                },
+                onContinue = {
+                    onboardingCompleted = true
+                    triggerSync()
                 }
-                x += step
+            )
+            return@Column
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            if (selectedPackage != null) {
+                AppDetailScreen(
+                    detail = appDetailData,
+                    rangeLabel = selectedRange.label,
+                    onBack = { selectedPackage = null },
+                    onExportAppCsv = { pkg ->
+                        val toDate = LocalDate.now()
+                        val fromDate = toDate.minusDays(selectedRange.daysBack)
+                        preparePayload(
+                            fromDate = fromDate,
+                            toDate = toDate,
+                            formats = listOf(ExportFormat.SLOTS_15M_MATRIX),
+                            includeExcluded = true,
+                            onlyPackage = pkg
+                        ) { payload ->
+                            scope.launch {
+                                container.exportManager.createShareIntent(payload).onSuccess { intent ->
+                                    context.startActivity(Intent.createChooser(intent, "Export App CSV"))
+                                }
+                            }
+                        }
+                    }
+                )
+            } else {
+                when (activeTab) {
+                    MainTab.DASHBOARD -> DashboardScreen(
+                        data = dashboardData,
+                        selectedRange = selectedRange,
+                        onSelectRange = { selectedRange = it },
+                        lastSyncMs = lastSyncMs,
+                        isSyncing = isSyncing,
+                        hasUsageAccess = hasUsageAccess,
+                        hasNotificationAccess = hasNotificationAccess,
+                        onSyncNow = { triggerSync() },
+                        onOpenUsageSettings = {
+                            context.startActivity(PermissionUtils.usageAccessSettingsIntent())
+                        },
+                        onOpenNotificationSettings = {
+                            context.startActivity(PermissionUtils.notificationAccessSettingsIntent())
+                        },
+                        onAppClick = { pkg -> selectedPackage = pkg }
+                    )
+
+                    MainTab.EXPORT -> ExportScreen(
+                        statusMessage = exportStatus,
+                        isExporting = isExporting,
+                        onSaveExport = { fromDate, toDate, formats, includeExcluded ->
+                            preparePayload(fromDate, toDate, formats, includeExcluded) { payload ->
+                                pendingSavePayload = payload
+                                createDocumentLauncher.launch(payload.suggestedFileName)
+                            }
+                        },
+                        onShareExport = { fromDate, toDate, formats, includeExcluded ->
+                            preparePayload(fromDate, toDate, formats, includeExcluded) { payload ->
+                                scope.launch {
+                                    container.exportManager.createShareIntent(payload).fold(
+                                        onSuccess = { intent ->
+                                            context.startActivity(Intent.createChooser(intent, "Share PhoneStats Export"))
+                                            exportStatus = "SHARED: ${payload.suggestedFileName}"
+                                        },
+                                        onFailure = { err ->
+                                            exportStatus = "ERROR: ${err.message ?: "SHARE FAILED"}"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+
+                    MainTab.SETTINGS -> SettingsScreen(
+                        hasUsageAccess = hasUsageAccess,
+                        hasNotificationAccess = hasNotificationAccess,
+                        hideSystemApps = hideSystemApps,
+                        retentionDays = retentionDays,
+                        lastSyncMs = lastSyncMs,
+                        apps = allAppsMetadata,
+                        onOpenUsageSettings = {
+                            context.startActivity(PermissionUtils.usageAccessSettingsIntent())
+                        },
+                        onOpenNotificationSettings = {
+                            context.startActivity(PermissionUtils.notificationAccessSettingsIntent())
+                        },
+                        onOpenBatterySettings = {
+                            context.startActivity(PermissionUtils.appDetailsSettingsIntent(context))
+                        },
+                        onToggleHideSystemApps = { hide ->
+                            scope.launch {
+                                container.usageRepository.setHideSystemApps(hide)
+                                refreshTick++
+                            }
+                        },
+                        onSelectRetentionDays = { days ->
+                            scope.launch {
+                                container.usageRepository.setRetentionDays(days)
+                                container.usageRepository.applyRetentionPolicy()
+                                refreshTick++
+                            }
+                        },
+                        onToggleAppExcluded = { pkg, excluded ->
+                            scope.launch {
+                                container.usageRepository.setAppExcluded(pkg, excluded)
+                                refreshTick++
+                            }
+                        },
+                        onSyncNow = { triggerSync() },
+                        onDeleteAllData = {
+                            scope.launch {
+                                container.usageRepository.deleteAllData()
+                                exportStatus = "LOCAL DATABASE CLEARED"
+                                refreshTick++
+                            }
+                        }
+                    )
+                }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = "● PHONESTATS // TELEMETRY_15M",
-                color = inkMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                letterSpacing = 1.8.sp
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Column(
+        // Monochrome bottom telemetry nav bar
+        if (selectedPackage == null) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(surfaceNode, RoundedCornerShape(4.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(4.dp))
-                    .padding(20.dp)
+                    .background(TelemetryColors.BgSubtle)
+                    .border(0.5.dp, TelemetryColors.BorderSubtle)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "SYSTEM STATUS",
-                    color = inkMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.4.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "PHASE_0_SCAFFOLD_ONLINE",
-                    color = inkPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "RESOLUTION: 15 MIN (96 SLOTS/DAY)  •  OFFLINE  •  NO ADS",
-                    color = inkSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
-                )
+                MainTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Text(
+                        text = if (selected) "[ ${tab.label} ]" else tab.label,
+                        color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkHairline,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        letterSpacing = 1.2.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeTab = tab }
+                            .padding(vertical = 4.dp)
+                    )
+                }
             }
         }
     }
