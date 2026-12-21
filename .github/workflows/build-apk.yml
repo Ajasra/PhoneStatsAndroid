@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feat/**' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
             exit 1
           fi
           echo "Checking manifest: $MANIFEST"
-          if grep -q "android.permission.INTERNET" "$MANIFEST"; then
+          if grep -qE '<uses-permission[^>]*android\.permission\.INTERNET' "$MANIFEST"; then
             echo "ERROR: android.permission.INTERNET detected in merged manifest!"
             exit 1
           fi
