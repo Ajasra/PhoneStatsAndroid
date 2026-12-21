@@ -87,6 +87,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
 
     var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
     var selectedRange by remember { mutableStateOf(DateRangePreset.TODAY) }
+    var customDate by remember { mutableStateOf(LocalDate.now().minusDays(1)) }
     var selectedPackage by remember { mutableStateOf<String?>(null) }
 
     var isSyncing by remember { mutableStateOf(false) }
@@ -113,10 +114,42 @@ private fun PhoneStatsRoot(container: AppContainer) {
     var appDetailData by remember { mutableStateOf<AppDetailData?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
 
+    fun currentRangeDates(): Pair<LocalDate, LocalDate> {
+        val today = LocalDate.now()
+        return when (selectedRange) {
+            DateRangePreset.TODAY -> today to today
+            DateRangePreset.YESTERDAY -> today.minusDays(1) to today.minusDays(1)
+            DateRangePreset.WEEK -> today.minusDays(6) to today
+            DateRangePreset.MONTH -> today.minusDays(29) to today
+            DateRangePreset.CUSTOM -> customDate to customDate
+        }
+    }
+
     fun currentRangeYmd(): Pair<Int, Int> {
-        val toDate = LocalDate.now()
-        val fromDate = toDate.minusDays(selectedRange.daysBack)
+        val (fromDate, toDate) = currentRangeDates()
         return TimeUtils.dateToYmd(fromDate) to TimeUtils.dateToYmd(toDate)
+    }
+
+    fun currentRangeLabel(): String {
+        val (fromDate, toDate) = currentRangeDates()
+        return if (fromDate == toDate) fromDate.toString() else "$fromDate → $toDate"
+    }
+
+    fun openDatePicker() {
+        val initial = customDate
+        android.app.DatePickerDialog(
+            context,
+            android.R.style.Theme_DeviceDefault_Dialog_Alert,
+            { _, year, monthZeroBased, dayOfMonth ->
+                customDate = LocalDate.of(year, monthZeroBased + 1, dayOfMonth)
+                selectedRange = DateRangePreset.CUSTOM
+            },
+            initial.year,
+            initial.monthValue - 1,
+            initial.dayOfMonth
+        ).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+        }.show()
     }
 
     fun triggerSync() {
@@ -209,7 +242,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
     }
 
     // Load dashboard data
-    LaunchedEffect(selectedRange, hideSystemApps, refreshTick, onboardingCompleted) {
+    LaunchedEffect(selectedRange, customDate, hideSystemApps, refreshTick, onboardingCompleted) {
         if (!onboardingCompleted) return@LaunchedEffect
         val (fromYmd, toYmd) = currentRangeYmd()
         dashboardData = container.analyticsRepository.getDashboardData(
@@ -220,7 +253,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
     }
 
     // Load app detail when selected
-    LaunchedEffect(selectedPackage, selectedRange, refreshTick) {
+    LaunchedEffect(selectedPackage, selectedRange, customDate, refreshTick) {
         val pkg = selectedPackage
         if (pkg == null) {
             appDetailData = null
@@ -258,7 +291,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
             if (selectedPackage != null) {
                 AppDetailScreen(
                     detail = appDetailData,
-                    rangeLabel = selectedRange.label,
+                    rangeLabel = currentRangeLabel(),
                     onBack = { selectedPackage = null },
                     onToggleExclude = { pkg, excluded ->
                         scope.launch {
@@ -268,8 +301,7 @@ private fun PhoneStatsRoot(container: AppContainer) {
                         }
                     },
                     onExportAppCsv = { pkg ->
-                        val toDate = LocalDate.now()
-                        val fromDate = toDate.minusDays(selectedRange.daysBack)
+                        val (fromDate, toDate) = currentRangeDates()
                         preparePayload(
                             fromDate = fromDate,
                             toDate = toDate,
@@ -290,7 +322,9 @@ private fun PhoneStatsRoot(container: AppContainer) {
                     MainTab.DASHBOARD -> DashboardScreen(
                         data = dashboardData,
                         selectedRange = selectedRange,
+                        rangeLabel = currentRangeLabel(),
                         onSelectRange = { selectedRange = it },
+                        onOpenDatePicker = { openDatePicker() },
                         lastSyncMs = lastSyncMs,
                         isSyncing = isSyncing,
                         hasUsageAccess = hasUsageAccess,

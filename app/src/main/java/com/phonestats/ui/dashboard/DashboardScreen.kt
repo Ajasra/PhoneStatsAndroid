@@ -35,10 +35,12 @@ import com.phonestats.ui.components.telemetryPanel
 import com.phonestats.ui.theme.TelemetryColors
 import com.phonestats.util.TimeUtils
 
-enum class DateRangePreset(val label: String, val daysBack: Long) {
-    TODAY("TODAY", 0L),
-    WEEK("7D", 6L),
-    MONTH("30D", 29L)
+enum class DateRangePreset(val label: String) {
+    TODAY("TODAY"),
+    YESTERDAY("YEST"),
+    WEEK("7D"),
+    MONTH("30D"),
+    CUSTOM("DATE")
 }
 
 enum class AppSortOrder(val label: String) {
@@ -51,7 +53,9 @@ enum class AppSortOrder(val label: String) {
 fun DashboardScreen(
     data: DashboardData,
     selectedRange: DateRangePreset,
+    rangeLabel: String,
     onSelectRange: (DateRangePreset) -> Unit,
+    onOpenDatePicker: () -> Unit,
     lastSyncMs: Long,
     isSyncing: Boolean,
     hasUsageAccess: Boolean,
@@ -174,26 +178,38 @@ fun DashboardScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 DateRangePreset.entries.forEach { preset ->
                     val selected = preset == selectedRange
                     Text(
-                        text = preset.label,
+                        text = if (preset == DateRangePreset.CUSTOM && selected) "[DATE]" else preset.label,
                         color = if (selected) TelemetryColors.InkPrimary else TelemetryColors.InkMuted,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier
                             .weight(1f)
                             .telemetryPanel(active = selected, showBrackets = false)
-                            .clickable { onSelectRange(preset) }
-                            .padding(vertical = 9.dp)
-                            .let { it },
+                            .clickable {
+                                if (preset == DateRangePreset.CUSTOM) {
+                                    onOpenDatePicker()
+                                } else {
+                                    onSelectRange(preset)
+                                }
+                            }
+                            .padding(vertical = 9.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
             }
+            Text(
+                text = "RANGE: $rangeLabel",
+                color = TelemetryColors.InkHairline,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
 
         // KPI Row (3-tier node cards)
@@ -245,7 +261,7 @@ fun DashboardScreen(
             Timeline15mChart(
                 slots = data.overallSlots,
                 metric = chartMetric,
-                title = "AGGREGATE PROFILE // ${selectedRange.label}"
+                title = "AGGREGATE PROFILE // $rangeLabel"
             )
         }
 

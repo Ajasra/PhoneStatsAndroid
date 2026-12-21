@@ -30,10 +30,11 @@ import com.phonestats.ui.components.telemetryPanel
 import com.phonestats.ui.theme.TelemetryColors
 import java.time.LocalDate
 
-enum class ExportRangeOption(val label: String, val daysBack: Long) {
-    DAY("DAY", 0L),
-    WEEK("WEEK (7D)", 6L),
-    MONTH("MONTH (30D)", 29L)
+enum class ExportRangeOption(val label: String) {
+    DAY("TODAY"),
+    YESTERDAY("YEST"),
+    WEEK("7D"),
+    MONTH("30D")
 }
 
 @Composable
@@ -55,8 +56,13 @@ fun ExportScreen(
     }
     var includeExcluded by remember { mutableStateOf(false) }
 
-    val toDate = LocalDate.now()
-    val fromDate = toDate.minusDays(selectedRange.daysBack)
+    val today = LocalDate.now()
+    val (fromDate, toDate) = when (selectedRange) {
+        ExportRangeOption.DAY -> today to today
+        ExportRangeOption.YESTERDAY -> today.minusDays(1) to today.minusDays(1)
+        ExportRangeOption.WEEK -> today.minusDays(6) to today
+        ExportRangeOption.MONTH -> today.minusDays(29) to today
+    }
     val orderedFormats = ExportFormat.entries.filter { it in selectedFormats }
 
     Column(
