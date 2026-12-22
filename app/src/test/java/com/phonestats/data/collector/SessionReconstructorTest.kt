@@ -67,6 +67,24 @@ class SessionReconstructorTest {
     }
 
     @Test
+    fun ignoresDelayedPauseFromPreviousActivityInSamePackage() {
+        // Exact Android 10-15 transition order (e.g., WeChat LauncherUI -> VoipActivity call):
+        // Act2 resumes FIRST, then Act1 pauses/stops 50ms later.
+        val events = listOf(
+            UsageEventRecord("com.tencent.mm", "LauncherUI", SessionReconstructor.EVENT_ACTIVITY_RESUMED, ts(2026, 12, 22, 14, 0, 0)),
+            UsageEventRecord("com.tencent.mm", "VoipActivity", SessionReconstructor.EVENT_ACTIVITY_RESUMED, ts(2026, 12, 22, 14, 0, 5)),
+            UsageEventRecord("com.tencent.mm", "LauncherUI", SessionReconstructor.EVENT_ACTIVITY_PAUSED, ts(2026, 12, 22, 14, 0, 5) + 50L),
+            UsageEventRecord("com.tencent.mm", "LauncherUI", SessionReconstructor.EVENT_ACTIVITY_STOPPED, ts(2026, 12, 22, 14, 0, 6)),
+            UsageEventRecord("com.tencent.mm", "VoipActivity", SessionReconstructor.EVENT_ACTIVITY_PAUSED, ts(2026, 12, 22, 15, 0, 0))
+        )
+
+        val result = reconstructor.reconstruct(events)
+        val totalMs = result.segments.sumOf { it.durationMs }
+        assertEquals(60 * 60_000L, totalMs)
+        assertEquals(1, result.segments.count { it.isLaunch })
+    }
+
+    @Test
     fun collapsesInternalActivitySwitchesIntoOneLaunch() {
         val events = listOf(
             UsageEventRecord("com.social", "Feed", SessionReconstructor.EVENT_ACTIVITY_RESUMED, ts(2026, 12, 21, 9, 0)),

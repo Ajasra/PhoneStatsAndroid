@@ -69,7 +69,10 @@ class UsageRepository(
 
         val nowMs = System.currentTimeMillis()
         val lastSyncMs = syncStateDao.getValue(KEY_LAST_USAGE_SYNC_MS) ?: 0L
-        val windowStartMs = if (lastSyncMs <= 0L) {
+        val storedVersion = syncStateDao.getValue(KEY_RECONSTRUCTOR_VERSION) ?: 0L
+        val needsFullResync = storedVersion < SessionReconstructor.RECONSTRUCTOR_VERSION
+
+        val windowStartMs = if (lastSyncMs <= 0L || needsFullResync) {
             nowMs - INITIAL_BACKFILL_MS
         } else {
             (lastSyncMs - LOOKBACK_OVERLAP_MS).coerceAtLeast(nowMs - INITIAL_BACKFILL_MS)
@@ -120,6 +123,7 @@ class UsageRepository(
         // Advance cursor safely (before any still-open foreground session so next sync closes it).
         val nextCursorMs = result.openSessionStartMs ?: nowMs
         syncStateDao.put(SyncStateEntity(KEY_LAST_USAGE_SYNC_MS, nextCursorMs))
+        syncStateDao.put(SyncStateEntity(KEY_RECONSTRUCTOR_VERSION, SessionReconstructor.RECONSTRUCTOR_VERSION))
 
         entities.size
     }
@@ -210,6 +214,7 @@ class UsageRepository(
 
     companion object {
         const val KEY_LAST_USAGE_SYNC_MS = "last_usage_sync_ms"
+        const val KEY_RECONSTRUCTOR_VERSION = "reconstructor_version"
         const val KEY_HIDE_SYSTEM_APPS = "hide_system_apps"
         const val KEY_RETENTION_DAYS = "retention_days"
 

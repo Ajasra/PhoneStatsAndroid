@@ -33,13 +33,11 @@ data class ReconstructionResult(
  * Deterministic state machine that converts raw OS UsageEvents into
  * 15-minute-aligned foreground usage segments with accurate launch counts.
  *
- * Rules:
- * - Tracks ACTIVITY_RESUMED (1) / ACTIVITY_PAUSED (2) / ACTIVITY_STOPPED (23)
- *   plus SCREEN_NON_INTERACTIVE (16), KEYGUARD_SHOWN (17), DEVICE_SHUTDOWN (26).
- * - Collapses consecutive resumes of the same package into a single open.
- * - Drops sessions shorter than [minSessionMs] (flicker / overlay debounce).
- * - Splits sessions crossing local 15-minute boundaries (:00, :15, :30, :45)
- *   and midnight boundaries using [zoneId]; only the first segment has isLaunch = true.
+ * Critical Android 10-15 accuracy rule:
+ * Tracks BOTH active `packageName` AND active `className` so a delayed
+ * ACTIVITY_PAUSED / ACTIVITY_STOPPED from a previous internal screen (Act1)
+ * arriving AFTER a new screen (Act2) resumed NEVER terminates the session.
+ * (This caused massive undercounting on apps like WeChat calls and Brave.)
  */
 class SessionReconstructor(
     private val minSessionMs: Long = DEFAULT_MIN_SESSION_MS,
@@ -60,6 +58,7 @@ class SessionReconstructor(
         val rawSessions = mutableListOf<RawSession>()
 
         var activePkg: String? = null
+        var activeClass: String? = null
         var activeStartMs: Long = 0L
 
         fun closeActive(endMs: Long) {
@@ -68,27 +67,39 @@ class SessionReconstructor(
                 rawSessions.add(RawSession(pkg, activeStartMs, endMs))
             }
             activePkg = null
+            activeClass = null
             activeStartMs = 0L
         }
 
         for (event in sorted) {
             when (event.eventType) {
                 EVENT_ACTIVITY_RESUMED -> {
-                    val current = activePkg
-                    if (current == null) {
+                    val currentPkg = activePkg
+                    if (currentPkg == null) {
                         activePkg = event.packageName
+                        activeClass = event.className
                         activeStartMs = event.timestampMs
-                    } else if (current != event.packageName) {
+                    } else if (currentPkg != event.packageName) {
                         closeActive(event.timestampMs)
                         activePkg = event.packageName
+                        activeClass = event.className
                         activeStartMs = event.timestampMs
+                    } else {
+                        // Same package switching to another internal Activity:
+                        // keep the session open and update activeClass so delayed
+                        // PAUSED/STOPPED from the previous Activity is ignored.
+                        activeClass = event.className ?: activeClass
                     }
-                    // Same package resuming another internal activity: keep current session open.
                 }
 
                 EVENT_ACTIVITY_PAUSED, EVENT_ACTIVITY_STOPPED -> {
                     if (activePkg == event.packageName) {
-                        closeActive(event.timestampMs)
+                        val matchesActiveActivity = activeClass == null ||
+                            event.className == null ||
+                            activeClass == event.className
+                        if (matchesActiveActivity) {
+                            closeActive(event.timestampMs)
+                        }
                     }
                 }
 
@@ -166,6 +177,7 @@ class SessionReconstructor(
 
     companion object {
         const val DEFAULT_MIN_SESSION_MS = 1_000L
+        const val RECONSTRUCTOR_VERSION = 2L
 
         // Android UsageEvents.Event numeric constants (kept pure for JVM tests)
         const val EVENT_ACTIVITY_RESUMED = 1      // == MOVE_TO_FOREGROUND
